@@ -1,7 +1,9 @@
+import { useState, useEffect } from 'react'
 import { motion } from 'framer-motion'
 import { useNavigate } from 'react-router-dom'
 import MatrixCell from '../components/MatrixCell'
 import { useApp } from '../context/AppContext'
+import { generateMatrixBridge } from '../lib/claude'
 
 const FRAMEWORK_MAP = {
   income: {
@@ -26,6 +28,16 @@ export default function MatrixResults() {
   const { state, dispatch } = useApp()
   const { matrixData, diagnosisPath, genesisBlock } = state
   const { skills, background, commitment, intention } = matrixData
+
+  const [bridgeStatement, setBridgeStatement] = useState('')
+  const [bridgeLoading, setBridgeLoading] = useState(true)
+
+  useEffect(() => {
+    generateMatrixBridge({ skills, background, commitment, intention, diagnosisPath })
+      .then((text) => setBridgeStatement(text))
+      .catch(() => setBridgeStatement('Here\'s who you are. Now here\'s your tool.'))
+      .finally(() => setBridgeLoading(false))
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
   const recommendedFramework =
     FRAMEWORK_MAP[intention]?.[diagnosisPath || 'identity'] || 'Identity Matrix'
@@ -110,10 +122,24 @@ export default function MatrixResults() {
         </motion.div>
       )}
 
-      {/* Bridge statement */}
+      {/* Claude bridge statement */}
+      {bridgeStatement && (
+        <motion.div
+          initial={{ opacity: 0, y: 6 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ delay: 0.5 }}
+          className="mx-6 mb-2 bg-brand-offwhite rounded-xl px-4 py-3"
+        >
+          <p className="text-sm font-medium text-brand-black/70 leading-relaxed italic">
+            {bridgeStatement}
+          </p>
+        </motion.div>
+      )}
+
+      {/* Bridge divider + framework */}
       <motion.div
         initial={{ opacity: 0 }}
-        animate={{ opacity: 1 }}
+        animate={{ opacity: bridgeLoading ? 0.4 : 1 }}
         transition={{ delay: 0.55 }}
         className="px-6 pb-4"
       >

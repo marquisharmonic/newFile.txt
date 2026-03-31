@@ -1,7 +1,8 @@
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import { motion } from 'framer-motion'
 import { useNavigate } from 'react-router-dom'
 import { useApp } from '../context/AppContext'
+import { generateDailyPrompt } from '../lib/claude'
 
 const DAILY_PROMPTS = {
   'identity-matrix': [
@@ -44,11 +45,27 @@ export default function DailyCheckin() {
   const currentDay = Math.min(completedDays, 6)
   const todayAlreadyLogged = sprintDays[currentDay] !== null
 
-  const prompts = DAILY_PROMPTS[selectedFramework] || DEFAULT_PROMPTS
-  const todayPrompt = prompts[currentDay]
+  const fallbackPrompts = DAILY_PROMPTS[selectedFramework] || DEFAULT_PROMPTS
+  const fallbackPrompt = fallbackPrompts[currentDay]
 
   const [win, setWin] = useState('')
   const [logged, setLogged] = useState(todayAlreadyLogged)
+  const [todayPrompt, setTodayPrompt] = useState(fallbackPrompt)
+  const [promptLoading, setPromptLoading] = useState(true)
+
+  useEffect(() => {
+    const { genesisBlock, matrixData } = state
+    generateDailyPrompt({
+      framework: selectedFramework,
+      day: currentDay + 1,
+      genesisBlock,
+      skills: matrixData?.skills,
+      intention: matrixData?.intention,
+    })
+      .then((text) => setTodayPrompt(text))
+      .catch(() => setTodayPrompt(fallbackPrompt))
+      .finally(() => setPromptLoading(false))
+  }, [currentDay]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const circumference = 2 * Math.PI * 24
   const strokeDashoffset = circumference - (circumference * (completedDays / 7))
@@ -124,10 +141,15 @@ export default function DailyCheckin() {
           transition={{ delay: 0.25 }}
           className="mx-6 mb-5 bg-brand-white rounded-2xl p-5 border border-brand-black/6"
         >
-          <p className="text-xs font-semibold tracking-widest text-brand-gold uppercase mb-2">
-            Today's question
-          </p>
-          <p className="text-base font-semibold text-brand-black leading-snug">
+          <div className="flex items-center gap-2 mb-2">
+            <p className="text-xs font-semibold tracking-widest text-brand-gold uppercase">
+              Today's question
+            </p>
+            {promptLoading && (
+              <span className="w-3 h-3 rounded-full border-2 border-brand-gold border-t-transparent animate-spin" />
+            )}
+          </div>
+          <p className={`text-base font-semibold text-brand-black leading-snug transition-opacity ${promptLoading ? 'opacity-40' : 'opacity-100'}`}>
             {todayPrompt}
           </p>
         </motion.div>

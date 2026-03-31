@@ -3,6 +3,7 @@ import { motion, AnimatePresence } from 'framer-motion'
 import { useNavigate } from 'react-router-dom'
 import ProgressBar from '../components/ProgressBar'
 import { useApp } from '../context/AppContext'
+import { validateGenesisBlock } from '../lib/claude'
 
 const CONTENT = {
   identity: {
@@ -58,6 +59,8 @@ export default function MentalReset() {
   // stage 3: step 3
   // stage 4: reflection + genesis block
   const [genesis, setGenesis] = useState('')
+  const [claudeInsight, setClaudeInsight] = useState('')
+  const [claudeLoading, setClaudeLoading] = useState(false)
 
   const totalSteps = 5
   const currentStep = stage + 1
@@ -72,10 +75,22 @@ export default function MentalReset() {
     if (stage < 4) setStage(stage + 1)
   }
 
-  const handleComplete = () => {
+  const handleComplete = async () => {
     dispatch({ type: 'SET_GENESIS_BLOCK', payload: genesis })
     dispatch({ type: 'SET_PHASE', payload: 'matrix' })
-    navigate('/matrix')
+
+    // Get Claude validation before navigating
+    setClaudeLoading(true)
+    try {
+      const insight = await validateGenesisBlock({ genesisBlock: genesis, diagnosisPath: path })
+      setClaudeInsight(insight)
+      setClaudeLoading(false)
+      // Auto-navigate after 3.5s so user can read the insight
+      setTimeout(() => navigate('/matrix'), 3500)
+    } catch {
+      // Fallback: navigate immediately if API fails
+      navigate('/matrix')
+    }
   }
 
   return (
@@ -144,7 +159,7 @@ export default function MentalReset() {
             </motion.div>
           )}
 
-          {stage === 4 && (
+          {stage === 4 && !claudeInsight && (
             <motion.div
               key="genesis"
               variants={stepVariants}
@@ -175,15 +190,47 @@ export default function MentalReset() {
               </p>
               <button
                 onClick={handleComplete}
-                disabled={genesis.trim().length < 10}
+                disabled={genesis.trim().length < 10 || claudeLoading}
                 className={`w-full font-bold text-base rounded-2xl py-4 mt-6 transition-all duration-200 ${
-                  genesis.trim().length >= 10
+                  genesis.trim().length >= 10 && !claudeLoading
                     ? 'bg-brand-gold text-brand-white active:scale-95'
                     : 'bg-brand-black/10 text-brand-black/30 cursor-not-allowed'
                 }`}
               >
-                Lock In My Genesis Block →
+                {claudeLoading ? 'Reading your block…' : 'Lock In My Genesis Block →'}
               </button>
+            </motion.div>
+          )}
+
+          {claudeInsight && (
+            <motion.div
+              key="insight"
+              variants={stepVariants}
+              initial="enter"
+              animate="center"
+              exit="exit"
+              transition={{ duration: 0.4 }}
+              className="flex-1 flex flex-col items-center justify-center text-center gap-6"
+            >
+              <motion.div
+                initial={{ scale: 0 }}
+                animate={{ scale: 1 }}
+                transition={{ type: 'spring', stiffness: 260, damping: 20, delay: 0.1 }}
+                className="w-14 h-14 rounded-full bg-brand-gold flex items-center justify-center"
+              >
+                <span className="text-brand-white text-2xl font-bold">✓</span>
+              </motion.div>
+              <div>
+                <p className="text-xs font-semibold tracking-widest text-brand-gold uppercase mb-3">
+                  Marquis sees this
+                </p>
+                <p className="text-base font-semibold text-brand-black leading-relaxed">
+                  {claudeInsight}
+                </p>
+              </div>
+              <p className="text-xs text-brand-black/35 font-medium">
+                Entering Phase 2…
+              </p>
             </motion.div>
           )}
         </AnimatePresence>
