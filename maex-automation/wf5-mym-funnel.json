@@ -1,0 +1,252 @@
+{
+  "name": "WF5 - MYM Funnel",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "skool-signup",
+        "responseMode": "onReceived",
+        "options": {}
+      },
+      "id": "bb001122-3344-5566-7788-99aabbccdd01",
+      "name": "Webhook - Skool Signup",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [0, 300],
+      "webhookId": "skool-signup-maex"
+    },
+    {
+      "parameters": {
+        "mode": "manual",
+        "fields": {
+          "values": [
+            {
+              "name": "memberName",
+              "type": "stringValue",
+              "value": "={{ $json.body?.name || $json.name || $json.user?.name || 'Friend' }}"
+            },
+            {
+              "name": "memberEmail",
+              "type": "stringValue",
+              "value": "={{ $json.body?.email || $json.email || $json.user?.email || '' }}"
+            },
+            {
+              "name": "memberId",
+              "type": "stringValue",
+              "value": "={{ $json.body?.userId || $json.userId || $json.user?.id || $json.id || '' }}"
+            }
+          ]
+        }
+      },
+      "id": "bb001122-3344-5566-7788-99aabbccdd02",
+      "name": "Parse Skool Data",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [250, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.anthropic.com/v1/messages",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "x-api-key", "value": "YOUR_ANTHROPIC_API_KEY" },
+            { "name": "anthropic-version", "value": "2023-06-01" },
+            { "name": "Content-Type", "value": "application/json" }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "={{ JSON.stringify({model:'claude-opus-4-7',max_tokens:500,system:'You write as Marquis Alan, Digital Griot. Conversational, warm, no em dashes, no bullets, no corporate speak.',messages:[{role:'user',content:'Write a warm welcome DM for ' + $('Parse Skool Data').item.json.memberName + ' who just joined my Skool community. 3 sentences max, personal, genuinely excited, no em dashes. Sign off as Marquis.'}]}) }}"
+      },
+      "id": "bb001122-3344-5566-7788-99aabbccdd03",
+      "name": "Claude - Welcome DM",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [500, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "YOUR_SKOOL_API_ENDPOINT/messages",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Authorization", "value": "Bearer YOUR_SKOOL_API_TOKEN" },
+            { "name": "Content-Type", "value": "application/json" }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "={{ JSON.stringify({userId:$('Parse Skool Data').item.json.memberId,message:$json.content[0].text}) }}",
+        "options": {
+          "response": { "response": { "neverError": true } }
+        }
+      },
+      "id": "bb001122-3344-5566-7788-99aabbccdd04",
+      "name": "⚠️ Send Welcome DM via Skool",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [750, 300],
+      "notes": "CONFIGURE: Replace YOUR_SKOOL_API_ENDPOINT and YOUR_SKOOL_API_TOKEN with your actual Skool API details."
+    },
+    {
+      "parameters": {
+        "resume": "timeInterval",
+        "amount": 1,
+        "unit": "days"
+      },
+      "id": "bb001122-3344-5566-7788-99aabbccdd05",
+      "name": "Wait - 1 Day",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [1000, 300],
+      "webhookId": "wait-mym-day1"
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ 'YOUR_SKOOL_API_ENDPOINT/members/' + $('Parse Skool Data').item.json.memberId + '/progress' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Authorization", "value": "Bearer YOUR_SKOOL_API_TOKEN" }
+          ]
+        },
+        "options": {
+          "response": { "response": { "neverError": true } }
+        }
+      },
+      "id": "bb001122-3344-5566-7788-99aabbccdd06",
+      "name": "⚠️ Check Skool Progress",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1250, 300],
+      "notes": "CONFIGURE: Replace YOUR_SKOOL_API_ENDPOINT. Returns JSON with completionPercent field."
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "loose" },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.completionPercent || $json.progress || $json.completion || 0 }}",
+              "rightValue": 60,
+              "operator": { "type": "number", "operation": "gte" }
+            }
+          ],
+          "combinator": "and"
+        }
+      },
+      "id": "bb001122-3344-5566-7788-99aabbccdd07",
+      "name": "60% Complete?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [1500, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.anthropic.com/v1/messages",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "x-api-key", "value": "YOUR_ANTHROPIC_API_KEY" },
+            { "name": "anthropic-version", "value": "2023-06-01" },
+            { "name": "Content-Type", "value": "application/json" }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "={{ JSON.stringify({model:'claude-opus-4-7',max_tokens:500,system:'You write as Marquis Alan, Digital Griot. Conversational, warm, no em dashes, no bullets, no corporate speak.',messages:[{role:'user',content:'Write a 3-sentence upsell DM for ' + $('Parse Skool Data').item.json.memberName + ' who is 60%+ through my Skool course. Reference their momentum. Naturally invite them to the next tier without being pushy. No em dashes.'}]}) }}"
+      },
+      "id": "bb001122-3344-5566-7788-99aabbccdd08",
+      "name": "Claude - Upsell DM",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1750, 200]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "YOUR_SKOOL_API_ENDPOINT/messages",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Authorization", "value": "Bearer YOUR_SKOOL_API_TOKEN" },
+            { "name": "Content-Type", "value": "application/json" }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "={{ JSON.stringify({userId:$('Parse Skool Data').item.json.memberId,message:$json.content[0].text}) }}",
+        "options": {
+          "response": { "response": { "neverError": true } }
+        }
+      },
+      "id": "bb001122-3344-5566-7788-99aabbccdd09",
+      "name": "⚠️ Send Upsell DM via Skool",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [2000, 200]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.telegram.org/botYOUR_TELEGRAM_BOT_TOKEN/sendMessage",
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "={{ JSON.stringify({chat_id:'6339007417',text:'🔥 Hot lead: ' + $('Parse Skool Data').item.json.memberName + ' is 60%+ done → upsell DM sent'}) }}"
+      },
+      "id": "bb001122-3344-5566-7788-99aabbccdd10",
+      "name": "Telegram - Hot Lead",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [2250, 200]
+    }
+  ],
+  "connections": {
+    "Webhook - Skool Signup": {
+      "main": [[{ "node": "Parse Skool Data", "type": "main", "index": 0 }]]
+    },
+    "Parse Skool Data": {
+      "main": [[{ "node": "Claude - Welcome DM", "type": "main", "index": 0 }]]
+    },
+    "Claude - Welcome DM": {
+      "main": [[{ "node": "⚠️ Send Welcome DM via Skool", "type": "main", "index": 0 }]]
+    },
+    "⚠️ Send Welcome DM via Skool": {
+      "main": [[{ "node": "Wait - 1 Day", "type": "main", "index": 0 }]]
+    },
+    "Wait - 1 Day": {
+      "main": [[{ "node": "⚠️ Check Skool Progress", "type": "main", "index": 0 }]]
+    },
+    "⚠️ Check Skool Progress": {
+      "main": [[{ "node": "60% Complete?", "type": "main", "index": 0 }]]
+    },
+    "60% Complete?": {
+      "main": [
+        [{ "node": "Claude - Upsell DM", "type": "main", "index": 0 }],
+        []
+      ]
+    },
+    "Claude - Upsell DM": {
+      "main": [[{ "node": "⚠️ Send Upsell DM via Skool", "type": "main", "index": 0 }]]
+    },
+    "⚠️ Send Upsell DM via Skool": {
+      "main": [[{ "node": "Telegram - Hot Lead", "type": "main", "index": 0 }]]
+    }
+  },
+  "active": false,
+  "settings": { "executionOrder": "v1" },
+  "versionId": "wf5-maex-mym-funnel-v1",
+  "meta": { "templateCredsSetupCompleted": true },
+  "id": "wf5-mym-funnel",
+  "tags": []
+}

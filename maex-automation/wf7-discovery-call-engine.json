@@ -1,0 +1,236 @@
+{
+  "name": "WF7 - Discovery Call Engine",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "calendly-booking",
+        "responseMode": "onReceived",
+        "options": {}
+      },
+      "id": "dd001122-3344-5566-7788-99aabbccdd01",
+      "name": "Webhook - Calendly Booking",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [0, 300],
+      "webhookId": "calendly-booking-maex"
+    },
+    {
+      "parameters": {
+        "jsCode": "const body = $json.body || $json;\nconst payload = body.payload || body;\nconst invitee = payload.invitee || payload;\nconst event = payload.event || payload.scheduled_event || payload;\n\nconst name = invitee.name || invitee.full_name || body.name || 'Guest';\nconst email = invitee.email || body.email || '';\nconst startTimeRaw = event.start_time || event.startTime || body.start_time || new Date(Date.now() + 24*60*60*1000).toISOString();\nconst startTime = new Date(startTimeRaw);\nconst briefingTime = new Date(startTime.getTime() - 15 * 60 * 1000).toISOString();\nconst proposalTime = new Date(startTime.getTime() + 60 * 60 * 1000).toISOString();\nconst startTimeFormatted = startTime.toLocaleString('en-US', {weekday:'long',month:'long',day:'numeric',hour:'numeric',minute:'2-digit',timeZoneName:'short'});\n\nreturn [{ json: { inviteeName:name, inviteeEmail:email, eventStartTime:startTime.toISOString(), briefingTime, proposalTime, startTimeFormatted } }];"
+      },
+      "id": "dd001122-3344-5566-7788-99aabbccdd02",
+      "name": "Parse Calendly Data",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [250, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.anthropic.com/v1/messages",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "x-api-key", "value": "YOUR_ANTHROPIC_API_KEY" },
+            { "name": "anthropic-version", "value": "2023-06-01" },
+            { "name": "Content-Type", "value": "application/json" }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "={{ JSON.stringify({model:'claude-opus-4-7',max_tokens:600,system:'You write as Marquis Alan, Digital Griot. Conversational, warm, no em dashes, no bullets, no corporate speak.',messages:[{role:'user',content:'Write a short warm confirmation email to ' + $json.inviteeName + ' for our discovery call on ' + $json.startTimeFormatted + '. 3 sentences. Genuine, excited, zero fluff. Sign off as Marquis. Do not include a subject line.'}]}) }}"
+      },
+      "id": "dd001122-3344-5566-7788-99aabbccdd03",
+      "name": "Claude - Pre-call Email",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [500, 300]
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $('Parse Calendly Data').item.json.inviteeEmail }}",
+        "subject": "={{ 'See you soon, ' + $('Parse Calendly Data').item.json.inviteeName }}",
+        "message": "={{ $json.content[0].text }}",
+        "options": {}
+      },
+      "id": "dd001122-3344-5566-7788-99aabbccdd04",
+      "name": "Gmail - Send Pre-call Email",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [750, 300],
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "GMAIL_CRED_ID",
+          "name": "Gmail account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "resume": "specificTime",
+        "dateTime": "={{ $('Parse Calendly Data').item.json.briefingTime }}"
+      },
+      "id": "dd001122-3344-5566-7788-99aabbccdd05",
+      "name": "Wait - Until 15 Min Before Call",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [1000, 300],
+      "webhookId": "wait-briefing-maex"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.anthropic.com/v1/messages",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "x-api-key", "value": "YOUR_ANTHROPIC_API_KEY" },
+            { "name": "anthropic-version", "value": "2023-06-01" },
+            { "name": "Content-Type", "value": "application/json" }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "={{ JSON.stringify({model:'claude-opus-4-7',max_tokens:800,system:'You write as Marquis Alan, Digital Griot. Conversational, warm, no em dashes, no bullets, no corporate speak.',messages:[{role:'user',content:'Write a short discovery call brief for my call with ' + $('Parse Calendly Data').item.json.inviteeName + ' in 15 minutes. Include 3 open-ended questions that will uncover their biggest pain point, timeline, and investment range. Keep it punchy. Format as plain text paragraphs, no bullets.'}]}) }}"
+      },
+      "id": "dd001122-3344-5566-7788-99aabbccdd06",
+      "name": "Claude - Call Brief",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1250, 300]
+    },
+    {
+      "parameters": {
+        "sendTo": "YOUR_GMAIL_ADDRESS_HERE",
+        "subject": "={{ 'Call Brief: ' + $('Parse Calendly Data').item.json.inviteeName + ' @ ' + $('Parse Calendly Data').item.json.startTimeFormatted }}",
+        "message": "={{ $json.content[0].text }}",
+        "options": {}
+      },
+      "id": "dd001122-3344-5566-7788-99aabbccdd07",
+      "name": "Gmail - Send Brief to Self",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [1500, 300],
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "GMAIL_CRED_ID",
+          "name": "Gmail account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "resume": "specificTime",
+        "dateTime": "={{ $('Parse Calendly Data').item.json.proposalTime }}"
+      },
+      "id": "dd001122-3344-5566-7788-99aabbccdd08",
+      "name": "Wait - 1 Hour After Call",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [1750, 300],
+      "webhookId": "wait-proposal-maex"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.anthropic.com/v1/messages",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "x-api-key", "value": "YOUR_ANTHROPIC_API_KEY" },
+            { "name": "anthropic-version", "value": "2023-06-01" },
+            { "name": "Content-Type", "value": "application/json" }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "={{ JSON.stringify({model:'claude-opus-4-7',max_tokens:1500,system:'You write as Marquis Alan, Digital Griot. Conversational, warm, no em dashes, no bullets, no corporate speak.',messages:[{role:'user',content:'Write a post-discovery-call proposal draft for ' + $('Parse Calendly Data').item.json.inviteeName + '. Sections (plain paragraphs, no headers, no bullets): what I heard their situation to be, the solution I would bring, what working together looks like, and a soft next step. Keep it warm and human. 300-400 words.'}]}) }}"
+      },
+      "id": "dd001122-3344-5566-7788-99aabbccdd09",
+      "name": "Claude - Proposal Draft",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [2000, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.notion.com/v1/pages",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Authorization", "value": "Bearer YOUR_NOTION_TOKEN" },
+            { "name": "Notion-Version", "value": "2022-06-28" },
+            { "name": "Content-Type", "value": "application/json" }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "={{ JSON.stringify({parent:{database_id:'349d310d16c980ebbc68d7af1b13d000'},properties:{Name:{title:[{text:{content:$('Parse Calendly Data').item.json.inviteeName}}]},Email:{email:$('Parse Calendly Data').item.json.inviteeEmail},CallDate:{date:{start:$('Parse Calendly Data').item.json.eventStartTime}},ProposalDraft:{rich_text:[{text:{content:$json.content[0].text.substring(0,2000)}}]},Status:{select:{name:'Prospect'}}}}) }}"
+      },
+      "id": "dd001122-3344-5566-7788-99aabbccdd10",
+      "name": "Save to Notion Deals",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [2250, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.telegram.org/botYOUR_TELEGRAM_BOT_TOKEN/sendMessage",
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "={{ JSON.stringify({chat_id:'6339007417',text:'📋 Proposal drafted for ' + $('Parse Calendly Data').item.json.inviteeName + ' → saved to Notion Deals. Review and send when ready.'}) }}"
+      },
+      "id": "dd001122-3344-5566-7788-99aabbccdd11",
+      "name": "Telegram - Proposal Ready",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [2500, 300]
+    }
+  ],
+  "connections": {
+    "Webhook - Calendly Booking": {
+      "main": [[{ "node": "Parse Calendly Data", "type": "main", "index": 0 }]]
+    },
+    "Parse Calendly Data": {
+      "main": [[{ "node": "Claude - Pre-call Email", "type": "main", "index": 0 }]]
+    },
+    "Claude - Pre-call Email": {
+      "main": [[{ "node": "Gmail - Send Pre-call Email", "type": "main", "index": 0 }]]
+    },
+    "Gmail - Send Pre-call Email": {
+      "main": [[{ "node": "Wait - Until 15 Min Before Call", "type": "main", "index": 0 }]]
+    },
+    "Wait - Until 15 Min Before Call": {
+      "main": [[{ "node": "Claude - Call Brief", "type": "main", "index": 0 }]]
+    },
+    "Claude - Call Brief": {
+      "main": [[{ "node": "Gmail - Send Brief to Self", "type": "main", "index": 0 }]]
+    },
+    "Gmail - Send Brief to Self": {
+      "main": [[{ "node": "Wait - 1 Hour After Call", "type": "main", "index": 0 }]]
+    },
+    "Wait - 1 Hour After Call": {
+      "main": [[{ "node": "Claude - Proposal Draft", "type": "main", "index": 0 }]]
+    },
+    "Claude - Proposal Draft": {
+      "main": [[{ "node": "Save to Notion Deals", "type": "main", "index": 0 }]]
+    },
+    "Save to Notion Deals": {
+      "main": [[{ "node": "Telegram - Proposal Ready", "type": "main", "index": 0 }]]
+    }
+  },
+  "active": false,
+  "settings": { "executionOrder": "v1" },
+  "versionId": "wf7-maex-discovery-call-v1",
+  "meta": { "templateCredsSetupCompleted": true },
+  "id": "wf7-discovery-call-engine",
+  "tags": []
+}

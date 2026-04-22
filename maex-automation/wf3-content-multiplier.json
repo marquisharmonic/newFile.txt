@@ -1,0 +1,297 @@
+{
+  "name": "WF3 - Content Multiplier",
+  "nodes": [
+    {
+      "parameters": {
+        "databaseId": {
+          "__rl": true,
+          "value": "349d310d16c980febf64d1db0255d31b",
+          "mode": "id"
+        },
+        "simple": true,
+        "pollTimes": {
+          "item": [{ "mode": "everyMinute" }]
+        }
+      },
+      "id": "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
+      "name": "Notion Trigger",
+      "type": "n8n-nodes-base.notionTrigger",
+      "typeVersion": 1,
+      "position": [0, 300],
+      "credentials": {
+        "notionApi": {
+          "id": "NOTION_CRED_ID",
+          "name": "Notion API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ 'https://api.notion.com/v1/blocks/' + $json.id + '/children' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Authorization", "value": "Bearer YOUR_NOTION_TOKEN" },
+            { "name": "Notion-Version", "value": "2022-06-28" }
+          ]
+        }
+      },
+      "id": "b2c3d4e5-f6a7-8901-bcde-f12345678901",
+      "name": "Get Page Blocks",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [250, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "const blocks = $json.results || [];\nconst seedText = blocks\n  .filter(b => b.paragraph && b.paragraph.rich_text && b.paragraph.rich_text.length > 0)\n  .map(b => b.paragraph.rich_text.map(t => t.plain_text).join(''))\n  .join('\\n');\n\nconst triggerItem = $('Notion Trigger').item.json;\nconst titleArr = triggerItem.properties?.Name?.title || triggerItem.properties?.Title?.title || [];\nconst title = titleArr.map(t => t.plain_text).join('') || 'Untitled';\nconst pageId = triggerItem.id;\n\nreturn [{ json: { seedText: seedText || title, title, pageId } }];"
+      },
+      "id": "c3d4e5f6-a7b8-9012-cdef-123456789012",
+      "name": "Extract Seed Text",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [500, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.anthropic.com/v1/messages",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "x-api-key", "value": "YOUR_ANTHROPIC_API_KEY" },
+            { "name": "anthropic-version", "value": "2023-06-01" },
+            { "name": "Content-Type", "value": "application/json" }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "={{ JSON.stringify({model:'claude-opus-4-7',max_tokens:2000,system:'You write as Marquis Alan, Digital Griot. Conversational, warm, no em dashes, no bullets, no corporate speak.',messages:[{role:'user',content:'Rewrite this seed as a LinkedIn post (800-1200 chars, hook first line, story-driven, first person, no bullets): ' + $('Extract Seed Text').item.json.seedText}]}) }}"
+      },
+      "id": "d4e5f6a7-b8c9-0123-defa-234567890123",
+      "name": "Claude - LinkedIn",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [750, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.notion.com/v1/pages",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Authorization", "value": "Bearer YOUR_NOTION_TOKEN" },
+            { "name": "Notion-Version", "value": "2022-06-28" },
+            { "name": "Content-Type", "value": "application/json" }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "={{ JSON.stringify({parent:{database_id:'CONTENT_CALENDAR_DB_ID_HERE'},properties:{Name:{title:[{text:{content:'LinkedIn: ' + $('Extract Seed Text').item.json.title}}]},Format:{select:{name:'LinkedIn'}},Draft:{rich_text:[{text:{content:$('Claude - LinkedIn').item.json.content[0].text.substring(0,2000)}}]},Status:{select:{name:'Draft'}}}}) }}"
+      },
+      "id": "e5f6a7b8-c9d0-1234-efab-345678901234",
+      "name": "Save LinkedIn Draft",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1000, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.anthropic.com/v1/messages",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "x-api-key", "value": "YOUR_ANTHROPIC_API_KEY" },
+            { "name": "anthropic-version", "value": "2023-06-01" },
+            { "name": "Content-Type", "value": "application/json" }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "={{ JSON.stringify({model:'claude-opus-4-7',max_tokens:800,system:'You write as Marquis Alan, Digital Griot. Conversational, warm, no em dashes, no bullets, no corporate speak.',messages:[{role:'user',content:'Rewrite this seed as an Instagram caption (150-220 chars, punchy hook, strong CTA, 5 relevant hashtags at end): ' + $('Extract Seed Text').item.json.seedText}]}) }}"
+      },
+      "id": "f6a7b8c9-d0e1-2345-fabc-456789012345",
+      "name": "Claude - Instagram",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1250, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.notion.com/v1/pages",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Authorization", "value": "Bearer YOUR_NOTION_TOKEN" },
+            { "name": "Notion-Version", "value": "2022-06-28" },
+            { "name": "Content-Type", "value": "application/json" }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "={{ JSON.stringify({parent:{database_id:'CONTENT_CALENDAR_DB_ID_HERE'},properties:{Name:{title:[{text:{content:'IG: ' + $('Extract Seed Text').item.json.title}}]},Format:{select:{name:'Instagram'}},Draft:{rich_text:[{text:{content:$('Claude - Instagram').item.json.content[0].text.substring(0,2000)}}]},Status:{select:{name:'Draft'}}}}) }}"
+      },
+      "id": "a7b8c9d0-e1f2-3456-abcd-567890123456",
+      "name": "Save Instagram Draft",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1500, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.anthropic.com/v1/messages",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "x-api-key", "value": "YOUR_ANTHROPIC_API_KEY" },
+            { "name": "anthropic-version", "value": "2023-06-01" },
+            { "name": "Content-Type", "value": "application/json" }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "={{ JSON.stringify({model:'claude-opus-4-7',max_tokens:1000,system:'You write as Marquis Alan, Digital Griot. Conversational, warm, no em dashes, no bullets, no corporate speak.',messages:[{role:'user',content:'Write a 45-second TikTok script from this seed. Sections: [HOOK - 5 sec] [VALUE - 30 sec] [CTA - 10 sec]. Spoken word style, punchy, ends with a question: ' + $('Extract Seed Text').item.json.seedText}]}) }}"
+      },
+      "id": "b8c9d0e1-f2a3-4567-bcde-678901234567",
+      "name": "Claude - TikTok",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1750, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.notion.com/v1/pages",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Authorization", "value": "Bearer YOUR_NOTION_TOKEN" },
+            { "name": "Notion-Version", "value": "2022-06-28" },
+            { "name": "Content-Type", "value": "application/json" }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "={{ JSON.stringify({parent:{database_id:'CONTENT_CALENDAR_DB_ID_HERE'},properties:{Name:{title:[{text:{content:'TikTok: ' + $('Extract Seed Text').item.json.title}}]},Format:{select:{name:'TikTok'}},Draft:{rich_text:[{text:{content:$('Claude - TikTok').item.json.content[0].text.substring(0,2000)}}]},Status:{select:{name:'Draft'}}}}) }}"
+      },
+      "id": "c9d0e1f2-a3b4-5678-cdef-789012345678",
+      "name": "Save TikTok Draft",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [2000, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.anthropic.com/v1/messages",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "x-api-key", "value": "YOUR_ANTHROPIC_API_KEY" },
+            { "name": "anthropic-version", "value": "2023-06-01" },
+            { "name": "Content-Type", "value": "application/json" }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "={{ JSON.stringify({model:'claude-opus-4-7',max_tokens:1500,system:'You write as Marquis Alan, Digital Griot. Conversational, warm, no em dashes, no bullets, no corporate speak.',messages:[{role:'user',content:'Expand this seed into a 300-word email newsletter section. Personal opener, core insight, a real story or example, soft CTA at end. No subject line: ' + $('Extract Seed Text').item.json.seedText}]}) }}"
+      },
+      "id": "d0e1f2a3-b4c5-6789-defa-890123456789",
+      "name": "Claude - Newsletter",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [2250, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.notion.com/v1/pages",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Authorization", "value": "Bearer YOUR_NOTION_TOKEN" },
+            { "name": "Notion-Version", "value": "2022-06-28" },
+            { "name": "Content-Type", "value": "application/json" }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "={{ JSON.stringify({parent:{database_id:'CONTENT_CALENDAR_DB_ID_HERE'},properties:{Name:{title:[{text:{content:'Newsletter: ' + $('Extract Seed Text').item.json.title}}]},Format:{select:{name:'Newsletter'}},Draft:{rich_text:[{text:{content:$('Claude - Newsletter').item.json.content[0].text.substring(0,2000)}}]},Status:{select:{name:'Draft'}}}}) }}"
+      },
+      "id": "e1f2a3b4-c5d6-7890-efab-901234567890",
+      "name": "Save Newsletter Draft",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [2500, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.telegram.org/botYOUR_TELEGRAM_BOT_TOKEN/sendMessage",
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "={{ JSON.stringify({chat_id:'6339007417',text:'✍️ 4 drafts ready for \"' + $('Extract Seed Text').item.json.title + '\" → check Notion Content Calendar'}) }}"
+      },
+      "id": "f2a3b4c5-d6e7-8901-fabc-012345678901",
+      "name": "Telegram - 4 Drafts Ready",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [2750, 300]
+    }
+  ],
+  "connections": {
+    "Notion Trigger": {
+      "main": [[{ "node": "Get Page Blocks", "type": "main", "index": 0 }]]
+    },
+    "Get Page Blocks": {
+      "main": [[{ "node": "Extract Seed Text", "type": "main", "index": 0 }]]
+    },
+    "Extract Seed Text": {
+      "main": [[{ "node": "Claude - LinkedIn", "type": "main", "index": 0 }]]
+    },
+    "Claude - LinkedIn": {
+      "main": [[{ "node": "Save LinkedIn Draft", "type": "main", "index": 0 }]]
+    },
+    "Save LinkedIn Draft": {
+      "main": [[{ "node": "Claude - Instagram", "type": "main", "index": 0 }]]
+    },
+    "Claude - Instagram": {
+      "main": [[{ "node": "Save Instagram Draft", "type": "main", "index": 0 }]]
+    },
+    "Save Instagram Draft": {
+      "main": [[{ "node": "Claude - TikTok", "type": "main", "index": 0 }]]
+    },
+    "Claude - TikTok": {
+      "main": [[{ "node": "Save TikTok Draft", "type": "main", "index": 0 }]]
+    },
+    "Save TikTok Draft": {
+      "main": [[{ "node": "Claude - Newsletter", "type": "main", "index": 0 }]]
+    },
+    "Claude - Newsletter": {
+      "main": [[{ "node": "Save Newsletter Draft", "type": "main", "index": 0 }]]
+    },
+    "Save Newsletter Draft": {
+      "main": [[{ "node": "Telegram - 4 Drafts Ready", "type": "main", "index": 0 }]]
+    }
+  },
+  "active": false,
+  "settings": { "executionOrder": "v1" },
+  "versionId": "wf3-maex-content-multiplier-v1",
+  "meta": { "templateCredsSetupCompleted": true },
+  "id": "wf3-content-multiplier",
+  "tags": []
+}

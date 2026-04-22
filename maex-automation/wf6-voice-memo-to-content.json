@@ -1,0 +1,194 @@
+{
+  "name": "WF6 - Voice Memo to Content",
+  "nodes": [
+    {
+      "parameters": {
+        "triggerOn": "specificFolder",
+        "folderToWatch": {
+          "__rl": true,
+          "value": "voice-memos",
+          "mode": "list",
+          "cachedResultName": "voice-memos"
+        },
+        "event": "fileCreated",
+        "options": {}
+      },
+      "id": "cc001122-3344-5566-7788-99aabbccdd01",
+      "name": "Google Drive - New Voice Memo",
+      "type": "n8n-nodes-base.googleDriveTrigger",
+      "typeVersion": 1,
+      "position": [0, 300],
+      "credentials": {
+        "googleDriveOAuth2Api": {
+          "id": "GDRIVE_CRED_ID",
+          "name": "Google Drive account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "download",
+        "fileId": {
+          "__rl": true,
+          "value": "={{ $json.id }}",
+          "mode": "id"
+        },
+        "options": {}
+      },
+      "id": "cc001122-3344-5566-7788-99aabbccdd02",
+      "name": "Download Audio File",
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 3,
+      "position": [250, 300],
+      "credentials": {
+        "googleDriveOAuth2Api": {
+          "id": "GDRIVE_CRED_ID",
+          "name": "Google Drive account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.openai.com/v1/audio/transcriptions",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Authorization", "value": "Bearer OPENAI_API_KEY_HERE" }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "multipart-form-data",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "parameterType": "formBinaryData",
+              "name": "file",
+              "inputDataFieldName": "data"
+            },
+            {
+              "parameterType": "formData",
+              "name": "model",
+              "value": "whisper-1"
+            }
+          ]
+        }
+      },
+      "id": "cc001122-3344-5566-7788-99aabbccdd03",
+      "name": "Whisper - Transcribe",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [500, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "const transcript = $json.text || '';\nconst triggerData = $('Google Drive - New Voice Memo').item.json;\nconst filename = triggerData.name || triggerData.originalFilename || 'voice-memo';\nreturn [{ json: { transcript, filename } }];"
+      },
+      "id": "cc001122-3344-5566-7788-99aabbccdd04",
+      "name": "Set Transcript",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [750, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.anthropic.com/v1/messages",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "x-api-key", "value": "YOUR_ANTHROPIC_API_KEY" },
+            { "name": "anthropic-version", "value": "2023-06-01" },
+            { "name": "Content-Type", "value": "application/json" }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "={{ JSON.stringify({model:'claude-opus-4-7',max_tokens:2000,system:'You write as Marquis Alan, Digital Griot. Conversational, warm, no em dashes, no bullets, no corporate speak.',messages:[{role:'user',content:'From this voice memo transcript, extract content and return ONLY valid JSON with exactly these fields:\\n- hooks: array of 3 punchy opening hooks (strings)\\n- oneLiners: array of 3 quotable one-liners (strings)\\n- longFormAngle: one long-form content angle (string, 2-3 sentences)\\n- contentPillar: one of [mindset, money, marketing, culture, tech]\\n\\nTranscript: ' + $json.transcript}]}) }}"
+      },
+      "id": "cc001122-3344-5566-7788-99aabbccdd05",
+      "name": "Claude - Extract Content",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1000, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "let raw = $json.content[0].text.trim();\nif (raw.startsWith('```')) raw = raw.replace(/```json?\\n?/g,'').replace(/```/g,'').trim();\nlet parsed;\ntry { parsed = JSON.parse(raw); } catch(e) { parsed = { hooks:[''], oneLiners:[''], longFormAngle:'', contentPillar:'mindset' }; }\nconst prev = $('Set Transcript').item.json;\nreturn [{ json: {\n  filename: prev.filename,\n  transcript: prev.transcript,\n  hooks: (parsed.hooks || []).join(' | '),\n  hook1: (parsed.hooks || [])[0] || '',\n  hook2: (parsed.hooks || [])[1] || '',\n  hook3: (parsed.hooks || [])[2] || '',\n  oneLiners: (parsed.oneLiners || []).join(' | '),\n  longFormAngle: parsed.longFormAngle || '',\n  contentPillar: parsed.contentPillar || 'mindset'\n}}];"
+      },
+      "id": "cc001122-3344-5566-7788-99aabbccdd06",
+      "name": "Parse Extracted Content",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1250, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.notion.com/v1/pages",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Authorization", "value": "Bearer YOUR_NOTION_TOKEN" },
+            { "name": "Notion-Version", "value": "2022-06-28" },
+            { "name": "Content-Type", "value": "application/json" }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "={{ JSON.stringify({parent:{database_id:'CONTENT_SEEDS_OR_BANK_DB_ID_HERE'},properties:{Name:{title:[{text:{content:$json.filename}}]},ContentPillar:{select:{name:$json.contentPillar}},Hooks:{rich_text:[{text:{content:$json.hooks.substring(0,2000)}}]},OneLiners:{rich_text:[{text:{content:$json.oneLiners.substring(0,2000)}}]},LongFormAngle:{rich_text:[{text:{content:$json.longFormAngle.substring(0,2000)}}]},Transcript:{rich_text:[{text:{content:$json.transcript.substring(0,2000)}}]},Date:{date:{start:new Date().toISOString().split('T')[0]}}}}) }}"
+      },
+      "id": "cc001122-3344-5566-7788-99aabbccdd07",
+      "name": "Save to Notion Content Bank",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1500, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.telegram.org/botYOUR_TELEGRAM_BOT_TOKEN/sendMessage",
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "={{ JSON.stringify({chat_id:'6339007417',text:'🎙️ Voice memo processed: \"' + $('Parse Extracted Content').item.json.filename + '\"\\n\\nTop hook: ' + $('Parse Extracted Content').item.json.hook1 + '\\n\\nPillar: ' + $('Parse Extracted Content').item.json.contentPillar + ' → saved to Notion'}) }}"
+      },
+      "id": "cc001122-3344-5566-7788-99aabbccdd08",
+      "name": "Telegram - Memo Processed",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1750, 300]
+    }
+  ],
+  "connections": {
+    "Google Drive - New Voice Memo": {
+      "main": [[{ "node": "Download Audio File", "type": "main", "index": 0 }]]
+    },
+    "Download Audio File": {
+      "main": [[{ "node": "Whisper - Transcribe", "type": "main", "index": 0 }]]
+    },
+    "Whisper - Transcribe": {
+      "main": [[{ "node": "Set Transcript", "type": "main", "index": 0 }]]
+    },
+    "Set Transcript": {
+      "main": [[{ "node": "Claude - Extract Content", "type": "main", "index": 0 }]]
+    },
+    "Claude - Extract Content": {
+      "main": [[{ "node": "Parse Extracted Content", "type": "main", "index": 0 }]]
+    },
+    "Parse Extracted Content": {
+      "main": [[{ "node": "Save to Notion Content Bank", "type": "main", "index": 0 }]]
+    },
+    "Save to Notion Content Bank": {
+      "main": [[{ "node": "Telegram - Memo Processed", "type": "main", "index": 0 }]]
+    }
+  },
+  "active": false,
+  "settings": { "executionOrder": "v1" },
+  "versionId": "wf6-maex-voice-memo-v1",
+  "meta": { "templateCredsSetupCompleted": true },
+  "id": "wf6-voice-memo-to-content",
+  "tags": []
+}

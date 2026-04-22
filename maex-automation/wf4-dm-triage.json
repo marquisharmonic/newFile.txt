@@ -1,0 +1,218 @@
+{
+  "name": "WF4 - DM Triage",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [{ "field": "minutes", "minutesInterval": 30 }]
+        }
+      },
+      "id": "aa001122-3344-5566-7788-99aabbccdd01",
+      "name": "Schedule - Every 30 Min",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [0, 200]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "YOUR_LINKEDIN_DM_ENDPOINT_HERE",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Authorization", "value": "Bearer YOUR_PHANTOMBUSTER_OR_APIFY_TOKEN" }
+          ]
+        },
+        "options": {
+          "response": {
+            "response": { "neverError": true }
+          }
+        }
+      },
+      "id": "aa001122-3344-5566-7788-99aabbccdd02",
+      "name": "⚠️ Fetch LinkedIn DMs",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [250, 200],
+      "notes": "CONFIGURE: Point this to your Phantombuster actor or Apify LinkedIn DM scraper endpoint. LinkedIn has no public DM API."
+    },
+    {
+      "parameters": {
+        "jsCode": "const items = $json.messages || $json.items || $json || [];\nif (!Array.isArray(items) || items.length === 0) return [];\nreturn items.map(msg => ({ json: {\n  sender: msg.sender || msg.from || msg.name || 'Unknown',\n  message: msg.text || msg.body || msg.content || '',\n  messageId: msg.id || msg.messageId || Date.now().toString()\n}}));"
+      },
+      "id": "aa001122-3344-5566-7788-99aabbccdd03",
+      "name": "Parse DM List",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [500, 200]
+    },
+    {
+      "parameters": {
+        "batchSize": 1,
+        "options": {}
+      },
+      "id": "aa001122-3344-5566-7788-99aabbccdd04",
+      "name": "Loop Each DM",
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [750, 200]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.anthropic.com/v1/messages",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "x-api-key", "value": "YOUR_ANTHROPIC_API_KEY" },
+            { "name": "anthropic-version", "value": "2023-06-01" },
+            { "name": "Content-Type", "value": "application/json" }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "={{ JSON.stringify({model:'claude-opus-4-7',max_tokens:1200,system:'You write as Marquis Alan, Digital Griot. Conversational, warm, no em dashes, no bullets, no corporate speak.',messages:[{role:'user',content:'Analyze this LinkedIn DM and return ONLY valid JSON with two fields:\\n- classification: exactly one of [warm_lead, cold_pitch, spam, fan, ask]\\n- draftResponse: a reply written as Marquis Alan (2-4 sentences, warm and real). For spam return empty string.\\n\\nDM from ' + $json.sender + ': ' + $json.message}]}) }}"
+      },
+      "id": "aa001122-3344-5566-7788-99aabbccdd05",
+      "name": "Claude - Classify and Draft",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1000, 200]
+    },
+    {
+      "parameters": {
+        "jsCode": "let raw = $json.content[0].text.trim();\nif (raw.startsWith('```')) raw = raw.replace(/```json?\\n?/g,'').replace(/```/g,'').trim();\nlet parsed;\ntry { parsed = JSON.parse(raw); } catch(e) { parsed = { classification: 'ask', draftResponse: raw }; }\nconst dm = $('Loop Each DM').item.json;\nreturn [{ json: {\n  sender: dm.sender,\n  message: dm.message,\n  messageId: dm.messageId,\n  classification: parsed.classification || 'ask',\n  draftResponse: parsed.draftResponse || ''\n}}];"
+      },
+      "id": "aa001122-3344-5566-7788-99aabbccdd06",
+      "name": "Parse Claude Response",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1250, 200]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.notion.com/v1/pages",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Authorization", "value": "Bearer YOUR_NOTION_TOKEN" },
+            { "name": "Notion-Version", "value": "2022-06-28" },
+            { "name": "Content-Type", "value": "application/json" }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "={{ JSON.stringify({parent:{database_id:'349d310d16c98097a29efe4162222a30'},properties:{Name:{title:[{text:{content:$json.sender}}]},Classification:{select:{name:$json.classification}},DM:{rich_text:[{text:{content:$json.message.substring(0,2000)}}]},Draft:{rich_text:[{text:{content:$json.draftResponse.substring(0,2000)}}]},Date:{date:{start:new Date().toISOString().split('T')[0]}}}}) }}"
+      },
+      "id": "aa001122-3344-5566-7788-99aabbccdd07",
+      "name": "Save to DM Queue",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1500, 200]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [{ "field": "cronExpression", "expression": "0 8 * * *" }]
+        }
+      },
+      "id": "aa001122-3344-5566-7788-99aabbccdd08",
+      "name": "Schedule - 8am Digest",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [0, 500]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.notion.com/v1/databases/349d310d16c98097a29efe4162222a30/query",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Authorization", "value": "Bearer YOUR_NOTION_TOKEN" },
+            { "name": "Notion-Version", "value": "2022-06-28" },
+            { "name": "Content-Type", "value": "application/json" }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "={{ JSON.stringify({filter:{property:'Date',date:{equals:new Date().toISOString().split('T')[0]}},sorts:[{property:'Classification',direction:'ascending'}]}) }}"
+      },
+      "id": "aa001122-3344-5566-7788-99aabbccdd09",
+      "name": "Query Today DM Queue",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [250, 500]
+    },
+    {
+      "parameters": {
+        "jsCode": "const results = $json.results || [];\nconst counts = { warm_lead:0, cold_pitch:0, spam:0, fan:0, ask:0 };\nresults.forEach(r => {\n  const cls = r.properties?.Classification?.select?.name || 'ask';\n  if (counts[cls] !== undefined) counts[cls]++;\n});\nconst total = results.length;\nconst text = `📬 DM Digest for today:\\n${total} DMs processed\\n${counts.warm_lead} warm leads\\n${counts.fan} fans\\n${counts.ask} asks\\n${counts.cold_pitch} cold pitches\\n${counts.spam} spam\\n\\nCheck Notion DM Queue for drafts.`;\nreturn [{ json: { digestText: text, total, ...counts } }];"
+      },
+      "id": "aa001122-3344-5566-7788-99aabbccdd10",
+      "name": "Build Digest",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [500, 500]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.telegram.org/botYOUR_TELEGRAM_BOT_TOKEN/sendMessage",
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "={{ JSON.stringify({chat_id:'6339007417',text:$json.digestText}) }}"
+      },
+      "id": "aa001122-3344-5566-7788-99aabbccdd11",
+      "name": "Telegram - Morning Digest",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [750, 500]
+    }
+  ],
+  "connections": {
+    "Schedule - Every 30 Min": {
+      "main": [[{ "node": "⚠️ Fetch LinkedIn DMs", "type": "main", "index": 0 }]]
+    },
+    "⚠️ Fetch LinkedIn DMs": {
+      "main": [[{ "node": "Parse DM List", "type": "main", "index": 0 }]]
+    },
+    "Parse DM List": {
+      "main": [[{ "node": "Loop Each DM", "type": "main", "index": 0 }]]
+    },
+    "Loop Each DM": {
+      "main": [
+        [{ "node": "Claude - Classify and Draft", "type": "main", "index": 0 }],
+        []
+      ]
+    },
+    "Claude - Classify and Draft": {
+      "main": [[{ "node": "Parse Claude Response", "type": "main", "index": 0 }]]
+    },
+    "Parse Claude Response": {
+      "main": [[{ "node": "Save to DM Queue", "type": "main", "index": 0 }]]
+    },
+    "Save to DM Queue": {
+      "main": [[{ "node": "Loop Each DM", "type": "main", "index": 0 }]]
+    },
+    "Schedule - 8am Digest": {
+      "main": [[{ "node": "Query Today DM Queue", "type": "main", "index": 0 }]]
+    },
+    "Query Today DM Queue": {
+      "main": [[{ "node": "Build Digest", "type": "main", "index": 0 }]]
+    },
+    "Build Digest": {
+      "main": [[{ "node": "Telegram - Morning Digest", "type": "main", "index": 0 }]]
+    }
+  },
+  "active": false,
+  "settings": { "executionOrder": "v1" },
+  "versionId": "wf4-maex-dm-triage-v1",
+  "meta": { "templateCredsSetupCompleted": true },
+  "id": "wf4-dm-triage",
+  "tags": []
+}
